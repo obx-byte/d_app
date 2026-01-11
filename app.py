@@ -728,43 +728,89 @@ class Operator(QWidget):
     def show_ok_notok_dialog(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("Inspection Result")
-        dlg.setFixedSize(420, 420)   # medium dialog
+        dlg.resize(1200, 600)
 
-        # -------- Image --------
-        img_label = QLabel()
-        img_label.setAlignment(Qt.AlignCenter)
+        main = QVBoxLayout(dlg)
 
-        if self.captured_img:
-            pix = QPixmap()
-            pix.loadFromData(self.captured_img)
-            img_label.setPixmap(
-                pix.scaled(320, 240, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
+        # ---------- IMAGE GRID ----------
+        grid = QGridLayout()
+        grid.setSpacing(10)
 
-        # -------- Buttons --------
+        def make_zoom_view(img_bytes, title):
+            title_lbl = QLabel(title)
+            title_lbl.setAlignment(Qt.AlignCenter)
+            title_lbl.setStyleSheet("font-weight:bold;font-size:14px;")
+
+            if img_bytes:
+                pix = QPixmap()
+                pix.loadFromData(img_bytes)
+                view = ZoomableImageView(pix)
+                view.setMinimumSize(350, 300)
+            else:
+                view = QLabel("No Image")
+                view.setAlignment(Qt.AlignCenter)
+                view.setStyleSheet("background:black;color:white;")
+
+            box = QVBoxLayout()
+            box.addWidget(title_lbl)
+            box.addWidget(view)
+
+            w = QWidget()
+            w.setLayout(box)
+            return w
+
+        # Row 1 titles + images
+        grid.addWidget(make_zoom_view(self.captured_img, "Color Image"), 0, 0)
+        grid.addWidget(make_zoom_view(self.front_img, "Front MPI"), 0, 1)
+        grid.addWidget(make_zoom_view(self.back_img, "Back MPI"), 0, 2)
+
+        main.addLayout(grid)
+
+        # ---------- BUTTON ROW ----------
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+
         btn_ok = QPushButton("OK")
         btn_ng = QPushButton("NOT OK")
 
-        btn_ok.setStyleSheet(
-            "background:#2e7d32;color:white;font-size:14px;padding:8px;"
-        )
-        btn_ng.setStyleSheet(
-            "background:#c62828;color:white;font-size:14px;padding:8px;"
-        )
+        btn_ok.setFixedSize(160, 45)
+        btn_ng.setFixedSize(160, 45)
+
+        btn_ok.setStyleSheet("""
+            QPushButton {
+                background:#2e7d32;
+                color:white;
+                font-size:16px;
+                font-weight:bold;
+                border-radius:6px;
+            }
+            QPushButton:hover { background:#1b5e20; }
+        """)
+
+        btn_ng.setStyleSheet("""
+            QPushButton {
+                background:#c62828;
+                color:white;
+                font-size:16px;
+                font-weight:bold;
+                border-radius:6px;
+            }
+            QPushButton:hover { background:#8e0000; }
+        """)
 
         btn_ok.clicked.connect(lambda: self.final_save("OK", dlg))
         btn_ng.clicked.connect(lambda: self.final_save("NOT_OK", dlg))
 
-        # -------- Layout --------
-        btn_layout = QHBoxLayout()
         btn_layout.addWidget(btn_ok)
+        btn_layout.addSpacing(30)
         btn_layout.addWidget(btn_ng)
+        btn_layout.addStretch()
 
-        layout = QVBoxLayout(dlg)
-        layout.addWidget(img_label)
-        layout.addLayout(btn_layout)
+        main.addSpacing(10)
+        main.addLayout(btn_layout)
 
         dlg.exec()
+
 
     def highlight_batch_serial_red(self):
         self.inputs["unique"][1].setStyleSheet(
@@ -1534,12 +1580,9 @@ class Report(QWidget):
             "Time",
             "Color Image",
             "Front MPI",
-            "Back MPI"
+            "Back MPI",
         ]
         ws.append(headers)
-
-        green = PatternFill("solid", fgColor="C6EFCE")
-        red = PatternFill("solid", fgColor="FFC7CE")
 
         f = datetime.combine(self.from_dt.date().toPython(), time.min)
         t = datetime.combine(self.to_dt.date().toPython(), time.max)
@@ -1547,7 +1590,20 @@ class Report(QWidget):
 
         rows, _ = fetch_report(f, t, self.status.currentText(), unique_text)
 
-        row_no = 2  # Excel starts after header
+        row_no = 2
+
+        def add_excel_image(img_bytes, cell):
+            if not img_bytes:
+                return
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
+                tmp.write(bytes(img_bytes))
+                tmp_path = tmp.name
+
+            img = XLImage(tmp_path)
+            img.width = 120
+            img.height = 80
+            ws.add_image(img, cell)
+            ws.row_dimensions[row_no].height = 80
 
         for r in rows:
             ws.append([
@@ -1557,43 +1613,30 @@ class Report(QWidget):
                 r[3],  # serial
                 r[4],  # vendor
                 r[5],  # batch
-                r[9]
-
-
-
-,
+                r[9],  # status
                 r[10].strftime("%Y-%m-%d"),
                 r[10].strftime("%H:%M:%S"),
                 "",
                 "",
                 "",
             ])
-            status = r[9]
 
-            if status == "OK":
-                ws[f"G{row_no}"].font = Font(color="008000", bold=True)  # green
+            # status color
+            if r[9] == "OK":
+                ws[f"G{row_no}"].font = Font(color="008000", bold=True)
             else:
-                ws[f"G{row_no}"].font = Font(color="FF0000", bold=True)  # red
+                ws[f"G{row_no}"].font = Font(color="FF0000", bold=True)
 
-
-
-            # OPTIONAL: image (only color image shown here)
-            if r[6]:
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
-                    tmp.write(bytes(r[6]))
-                    tmp_path = tmp.name
-
-                img = XLImage(tmp_path)
-                img.width = 120
-                img.height = 80
-                ws.add_image(img, f"J{row_no}")
-                ws.row_dimensions[row_no].height = 70
-
+            # images
+            add_excel_image(r[6], f"J{row_no}")  # Color image
+            add_excel_image(r[7], f"K{row_no}")  # Front MPI
+            add_excel_image(r[8], f"L{row_no}")  # Back MPI
 
             row_no += 1
 
         wb.save(path)
         TextToast("Excel exported", self).show_bottom()
+
 
 
 
