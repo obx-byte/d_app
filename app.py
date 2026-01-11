@@ -1,9 +1,15 @@
 import glob
+from openpyxl.styles import Font
 import os
 import socket
 import sys
 import tempfile
 from datetime import datetime, time
+from PySide6.QtWidgets import (
+    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem
+)
+from PySide6.QtGui import QPainter
+
 
 import cv2
 import psycopg2
@@ -45,6 +51,33 @@ DB = dict(
 TABLE = "camera_inspection"
 last_data = None
 
+
+
+
+class ZoomableImageView(QGraphicsView):
+    def __init__(self, pixmap, parent=None):
+        super().__init__(parent)
+
+        scene = QGraphicsScene(self)
+        self.setScene(scene)
+
+        self.item = QGraphicsPixmapItem(pixmap)
+        scene.addItem(self.item)
+
+        self.setRenderHints(
+            QPainter.Antialiasing |
+            QPainter.SmoothPixmapTransform
+        )
+
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.AnchorUnderMouse)
+
+    def wheelEvent(self, event):
+        if event.angleDelta().y() > 0:
+            self.scale(1.25, 1.25)   # zoom in
+        else:
+            self.scale(0.8, 0.8)     # zoom out
 
 # ================= SOCKET THREAD (ADDED) =================
 class FHVSocketThread(QThread):
@@ -384,6 +417,24 @@ class TextToast(QWidget):
         self.show()
 
 
+class GreenToast(TextToast):
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self.findChild(QLabel).setStyleSheet(
+            """
+            QLabel {
+                background:#2e7d32;
+                color:white;
+                padding:12px 22px;
+                border-radius:10px;
+                font-size:14px;
+                font-weight:bold;
+            }
+            """
+        )
+
+
+
 class ImageToast(QWidget):
     def __init__(self, pixmap, parent=None):
         super().__init__(parent)
@@ -524,6 +575,9 @@ class Operator(QWidget):
         self.camera_paused = False
         self.inspection_active = False
         self.duplicate_detected = False
+        self.front_received = False
+        self.back_received = False
+
 
 
 
@@ -773,33 +827,38 @@ class Operator(QWidget):
         self.record_saved.emit()
 
     def retry_folder_check(self):
-        print("DEBUG: checking for 1 & 2 image (any format)")
-
-        img1 = None
-        img2 = None
-
-        # supported formats
         exts = ("bmp", "jpg", "png")
 
-        # find 1.xxx and 2.xxx
+        front_path = None
+        back_path = None
+
         for ext in exts:
             p1 = os.path.join(IMAGE_DIR, f"1.{ext}")
             p2 = os.path.join(IMAGE_DIR, f"2.{ext}")
 
-            if os.path.exists(p1) and os.path.exists(p2):
-                img1 = p1
-                img2 = p2
-                break
+            if os.path.exists(p1):
+                front_path = p1
+            if os.path.exists(p2):
+                back_path = p2
 
-        # if not both found → wait
-        if not img1 or not img2:
+        # -------- FRONT IMAGE DETECTED --------
+        if front_path and not self.front_received:
+            self.front_received = True
+            GreenToast("Front image done", self).show_bottom()
+
+        # -------- BACK IMAGE DETECTED --------
+        if back_path and not self.back_received:
+            self.back_received = True
+            GreenToast("Back image done", self).show_bottom()
+
+        # wait until BOTH are received
+        if not self.front_received or not self.back_received:
             return
 
         batch = self.pending_batch
         serial = self.pending_serial
 
-        # keep SAME extension
-        ext = os.path.splitext(img1)[1]   # .bmp / .jpg / .png
+        ext = os.path.splitext(front_path)[1]
 
         front_dst = os.path.join(
             RENAMED_DIR, f"{batch}{serial}-01{ext}"
@@ -809,8 +868,8 @@ class Operator(QWidget):
         )
 
         try:
-            os.replace(img1, front_dst)
-            os.replace(img2, back_dst)
+            os.replace(front_path, front_dst)
+            os.replace(back_path, back_dst)
         except Exception as e:
             print("File move error:", e)
             return
@@ -818,16 +877,21 @@ class Operator(QWidget):
         # stop polling
         self.folder_timer.stop()
 
-        # load images as bytes (DB save)
+        # load images
         with open(front_dst, "rb") as f:
             self.front_img = f.read()
 
         with open(back_dst, "rb") as f:
             self.back_img = f.read()
 
-        print(f"DEBUG: MPI images renamed & moved ({ext})")
+        # reset flags for next cycle
+        self.front_received = False
+        self.back_received = False
+
+        print("DEBUG: Front & Back images processed")
 
         self.show_ok_notok_dialog()
+
 
 
 
@@ -1300,6 +1364,44 @@ class Report(QWidget):
         # debounce all filters
         self.search_timer.start(400)
 
+    def show_three_image_dialog(self, color_img, front_img, back_img):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Inspection Images")
+        dlg.resize(1200, 450)
+
+        main_layout = QHBoxLayout(dlg)
+
+        def make_view(img_bytes, title):
+            if not img_bytes:
+                lbl = QLabel("No Image")
+                lbl.setAlignment(Qt.AlignCenter)
+                return lbl
+
+            pix = QPixmap()
+            pix.loadFromData(bytes(img_bytes))
+
+            view = ZoomableImageView(pix)
+            view.setMinimumSize(350, 350)
+
+            vbox = QVBoxLayout()
+            title_lbl = QLabel(title)
+            title_lbl.setAlignment(Qt.AlignCenter)
+            title_lbl.setStyleSheet("font-weight:bold;")
+
+            vbox.addWidget(title_lbl)
+            vbox.addWidget(view)
+
+            w = QWidget()
+            w.setLayout(vbox)
+            return w
+
+        main_layout.addWidget(make_view(color_img, "Color Image"))
+        main_layout.addWidget(make_view(front_img, "Front MPI"))
+        main_layout.addWidget(make_view(back_img, "Back MPI"))
+
+        dlg.exec()
+
+
     # ---------- LOAD ----------
     def load(self):
         self.table.setRowCount(0)
@@ -1385,9 +1487,23 @@ class Report(QWidget):
         lbl.setPixmap(pix.scaled(220, 130, Qt.KeepAspectRatio))
         lbl.setCursor(Qt.PointingHandCursor)
 
-        lbl.mousePressEvent = lambda e, b=img: self.show_image_dialog(b)
+        # store image bytes in label
+        lbl.setProperty("img_bytes", img)
 
+        def open_dialog(event, r=row):
+            color_lbl = self.table.cellWidget(r, 6)
+            front_lbl = self.table.cellWidget(r, 7)
+            back_lbl = self.table.cellWidget(r, 8)
+
+            self.show_three_image_dialog(
+                color_lbl.property("img_bytes") if color_lbl else None,
+                front_lbl.property("img_bytes") if front_lbl else None,
+                back_lbl.property("img_bytes") if back_lbl else None,
+            )
+
+        lbl.mousePressEvent = open_dialog
         self.table.setCellWidget(row, col, lbl)
+
 
 
 
@@ -1416,9 +1532,9 @@ class Report(QWidget):
             "Status",
             "Date",
             "Time",
-            "ColorImage",
-            "Front_MpiImage",
-            "Back_MpiImage"
+            "Color Image",
+            "Front MPI",
+            "Back MPI"
         ]
         ws.append(headers)
 
@@ -1431,54 +1547,54 @@ class Report(QWidget):
 
         rows, _ = fetch_report(f, t, self.status.currentText(), unique_text)
 
-        row_no = 2  # start after header
+        row_no = 2  # Excel starts after header
 
         for r in rows:
-            ws.append(
-                            [
-                                r[0],   # employee_id
-                                r[1],   # work_order
-                                r[2],   # charge_no
-                                r[3],   # serial_no
-                                r[4],   # vendor_code
-                                r[5],   # batch
-                                r[9],   # status
-                                r[10].strftime("%Y-%m-%d"),
-                                r[10].strftime("%H:%M:%S"),
-                                "",     # Image
-                                "",     # Front Image
-                                "",     # Back Image
-                            ]
-                                )
+            ws.append([
+                r[0],  # employee
+                r[1],  # work order
+                r[2],  # charge
+                r[3],  # serial
+                r[4],  # vendor
+                r[5],  # batch
+                r[9]
 
 
-            # Status color
-            ws[f"G{row_no}"].fill = green if r[7] == "OK" else red
 
-            # -------- IMAGE INSERT --------
+,
+                r[10].strftime("%Y-%m-%d"),
+                r[10].strftime("%H:%M:%S"),
+                "",
+                "",
+                "",
+            ])
+            status = r[9]
+
+            if status == "OK":
+                ws[f"G{row_no}"].font = Font(color="008000", bold=True)  # green
+            else:
+                ws[f"G{row_no}"].font = Font(color="FF0000", bold=True)  # red
+
+
+
+            # OPTIONAL: image (only color image shown here)
             if r[6]:
-                img_bytes = bytes(r[6])
-
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
-                    tmp.write(img_bytes)
+                    tmp.write(bytes(r[6]))
                     tmp_path = tmp.name
 
                 img = XLImage(tmp_path)
                 img.width = 120
                 img.height = 80
-
                 ws.add_image(img, f"J{row_no}")
+                ws.row_dimensions[row_no].height = 70
 
-                ws.row_dimensions[row_no].height = 65
 
             row_no += 1
 
-        # Adjust column width
-        ws.column_dimensions["J"].width = 22
-
         wb.save(path)
+        TextToast("Excel exported", self).show_bottom()
 
-        TextToast("Excel exported with images", self).show_bottom()
 
 
     def show_image_dialog(self, img_bytes):
