@@ -12,27 +12,17 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import PatternFill
 from PySide6.QtCore import QDate, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPixmap
-from PySide6.QtWidgets import (
-    QApplication,
-    QComboBox,
-    QDateEdit,
-    QDialog,
-    QFileDialog,
-    QGridLayout,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QSizePolicy,
-    QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog,
+                               QFileDialog, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QPushButton,
+                               QSizePolicy, QStackedWidget, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 IMAGE_DIR = r"C:\Users\Admin\Documents\dist\images"
+RENAMED_DIR = r"C:\Users\Admin\Documents\dist\renamed_images"
+os.makedirs(RENAMED_DIR, exist_ok=True)
+
+
 
 
 # ===================Helper Function============
@@ -106,6 +96,9 @@ class FHVSocketThread(QThread):
 
     def _handle_client(self, conn):
 
+
+
+
         while self.running:
             if self.blocked:
                 self.msleep(50)
@@ -131,8 +124,8 @@ class FHVSocketThread(QThread):
 
                 print(msg)
                 print(len(msg))
-                # STRICT FORMAT CHECK
-                if len(msg) == 7:
+               # STRICT FORMAT CHECK
+                if (len(msg) == 7):
                     print(" VALID DATA:", msg)
                     self.waiting_for_user = True
                     self.data_received.emit(msg)
@@ -144,9 +137,10 @@ class FHVSocketThread(QThread):
                         continue
 
                     now = time.time()
-                    if now - self.last_invalid_ts > 2:  # debounce 2 sec
+                    if now - self.last_invalid_ts > 2:   # debounce 2 sec
                         self.last_invalid_ts = now
                         self.invalid_detected.emit()
+
 
             except socket.timeout:
                 continue
@@ -171,10 +165,12 @@ class FHVSocketThread(QThread):
         self.waiting_for_user = True
         self.blocked = True
 
+
     def resume(self):
         print(" Socket resumed")
         self.waiting_for_user = False
         self.blocked = False
+
 
     def stop(self):
         print(" Socket stopped")
@@ -197,12 +193,13 @@ def batch_serial_exists(batch, serial):
         WHERE unique_no = %s AND serial_no = %s
         LIMIT 1
         """,
-        (batch, serial),
+        (batch, serial)
     )
     exists = cur.fetchone() is not None
     cur.close()
     conn.close()
     return exists
+
 
 
 def init_db():
@@ -232,7 +229,7 @@ def init_db():
 
 
 # ================= DB SAVE =================
-def save_record(data, status, img_bytes, front_img, back_img):
+def save_record(data, status, img_bytes,front_img, back_img):
     conn = psycopg2.connect(**DB)
     cur = conn.cursor()
     cur.execute(
@@ -498,6 +495,8 @@ class Operator(QWidget):
     EMP_LEN = 10
     WO_LEN = 10
 
+
+
     def retry_scan(self):
         print("Retry scan clicked")
 
@@ -518,11 +517,15 @@ class Operator(QWidget):
         TextToast("Waiting for gear in position", self).show_bottom()
         self.reset_batch_serial_style()
 
+
+
     def __init__(self):
         super().__init__()
         self.camera_paused = False
         self.inspection_active = False
         self.duplicate_detected = False
+
+
 
         # ---- Dark UI, clean inputs ----
         self.setStyleSheet(
@@ -558,8 +561,9 @@ class Operator(QWidget):
 
         top = QHBoxLayout()
         top.addStretch()
-        top.addWidget(self.btn_retry)  # 👈 new button
+        top.addWidget(self.btn_retry)    # 👈 new button
         top.addWidget(self.btn_refresh)
+
 
         # ---- Employee & Work Order ----
 
@@ -575,6 +579,9 @@ class Operator(QWidget):
         """
         self.emp.setStyleSheet(normal)
         self.wo.setStyleSheet(normal)
+
+
+
 
         self.emp.returnPressed.connect(self.emp_done)
         self.wo.returnPressed.connect(self.wo_done)
@@ -623,6 +630,7 @@ class Operator(QWidget):
         self.preview.setMinimumHeight(420)
         self.preview.setStyleSheet("background:black;color:white;")
 
+
         self.preview_dialog = None
 
         self.timer = QTimer(self)
@@ -638,7 +646,12 @@ class Operator(QWidget):
 
     def mark_all_green(self):
         for _, le, _ in self.inputs.values():
-            le.setStyleSheet("background:#1b5e20;color:white;border:2px solid #2ecc71;")
+            le.setStyleSheet(
+                "background:#1b5e20;color:white;border:2px solid #2ecc71;"
+            )
+
+
+
 
     def mark_all_red(self):
         for _, le, _ in self.inputs.values():
@@ -661,7 +674,7 @@ class Operator(QWidget):
     def show_ok_notok_dialog(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("Inspection Result")
-        dlg.setFixedSize(420, 420)  # medium dialog
+        dlg.setFixedSize(420, 420)   # medium dialog
 
         # -------- Image --------
         img_label = QLabel()
@@ -707,6 +720,8 @@ class Operator(QWidget):
             "background:#7f0000;color:white;border:2px solid #ff4d4d;"
         )
 
+
+
     def reset_batch_serial_style(self):
 
         self.inputs["unique"][1].setStyleSheet(
@@ -715,6 +730,10 @@ class Operator(QWidget):
         self.inputs["serial"][1].setStyleSheet(
             "background:white;color:black;border:1px solid #999;"
         )
+
+
+
+
 
     def final_save(self, status, dlg):
         dlg.close()
@@ -750,12 +769,74 @@ class Operator(QWidget):
 
         self.duplicate_detected = False
 
+
         self.record_saved.emit()
+
+    def retry_folder_check(self):
+        print("DEBUG: checking for 1 & 2 image (any format)")
+
+        img1 = None
+        img2 = None
+
+        # supported formats
+        exts = ("bmp", "jpg", "png")
+
+        # find 1.xxx and 2.xxx
+        for ext in exts:
+            p1 = os.path.join(IMAGE_DIR, f"1.{ext}")
+            p2 = os.path.join(IMAGE_DIR, f"2.{ext}")
+
+            if os.path.exists(p1) and os.path.exists(p2):
+                img1 = p1
+                img2 = p2
+                break
+
+        # if not both found → wait
+        if not img1 or not img2:
+            return
+
+        batch = self.pending_batch
+        serial = self.pending_serial
+
+        # keep SAME extension
+        ext = os.path.splitext(img1)[1]   # .bmp / .jpg / .png
+
+        front_dst = os.path.join(
+            RENAMED_DIR, f"{batch}{serial}-01{ext}"
+        )
+        back_dst = os.path.join(
+            RENAMED_DIR, f"{batch}{serial}-02{ext}"
+        )
+
+        try:
+            os.replace(img1, front_dst)
+            os.replace(img2, back_dst)
+        except Exception as e:
+            print("File move error:", e)
+            return
+
+        # stop polling
+        self.folder_timer.stop()
+
+        # load images as bytes (DB save)
+        with open(front_dst, "rb") as f:
+            self.front_img = f.read()
+
+        with open(back_dst, "rb") as f:
+            self.back_img = f.read()
+
+        print(f"DEBUG: MPI images renamed & moved ({ext})")
+
+        self.show_ok_notok_dialog()
+
+
+
 
     def on_enter_key(self):
         if self.duplicate_detected:
             TextToast(
-                "Duplicate batch not allowed. Scan other gear", self
+                "Duplicate batch not allowed. Scan other gear",
+                self
             ).show_bottom()
             return
 
@@ -787,40 +868,25 @@ class Operator(QWidget):
 
         TextToast("Waiting for MPI images", self).show_bottom()
 
-    def retry_folder_check(self):
-        print("DEBUG: retry_folder_check running")
 
-        front_files = glob.glob(
-            os.path.join(IMAGE_DIR, f"*{self.pending_batch}*{self.pending_serial}*01*")
-        )
-        back_files = glob.glob(
-            os.path.join(IMAGE_DIR, f"*{self.pending_batch}*{self.pending_serial}*02*")
-        )
+    RENAMED_DIR = r"C:\Users\Admin\Documents\dist\renamed_images"
+    os.makedirs(RENAMED_DIR, exist_ok=True)
 
-        if not front_files or not back_files:
-            return
 
-        # stop timer
-        self.folder_timer.stop()
 
-        # load images
-        with open(front_files[0], "rb") as f:
-            self.front_img = f.read()
 
-        with open(back_files[0], "rb") as f:
-            self.back_img = f.read()
-
-        print("DEBUG: MPI images found")
-
-        self.show_ok_notok_dialog()
 
     def check_folder_and_decide(self, batch, serial):
         # EXPECTED FILE NAMES:
         # 1100100-01.bmp
         # 1100100-02.bmp
 
-        front_path = os.path.join(IMAGE_DIR, f"{batch}{serial}-01.jpg")
-        back_path = os.path.join(IMAGE_DIR, f"{batch}{serial}-02.jpg")
+        front_path = os.path.join(
+            IMAGE_DIR, f"{batch}{serial}-01.jpg"
+        )
+        back_path = os.path.join(
+            IMAGE_DIR, f"{batch}{serial}-02.jpg"
+        )
 
         print("DEBUG: checking", front_path, back_path)
 
@@ -840,6 +906,8 @@ class Operator(QWidget):
         # ASK OK / NOT OK
         self.show_ok_notok_dialog()
 
+
+
     def grab_latest_frame(self):
         if not self.cap or not self.cap.isOpened():
             return None
@@ -850,6 +918,12 @@ class Operator(QWidget):
         if not ret:
             return None
         return frame
+
+
+
+
+
+
 
     def on_socket_data(self, msg):
         msg = msg.strip()
@@ -874,13 +948,14 @@ class Operator(QWidget):
             TextToast("Batch number is missing", self).show_bottom()
             return
 
-        # ---------- SHOW INPUTS ONLY AFTER WO ----------
-        if self.wo.isHidden():  # WO already entered
+       # ---------- SHOW INPUTS ONLY AFTER WO ----------
+        if self.wo.isHidden():   # WO already entered
             self.wo_done()
         else:
             # WO not entered yet → do nothing
             print("Waiting for Work Order entry")
             return
+
 
         # ---------- FILL INPUTS (FOR BOTH CASES) ----------
         self.inputs["charge"][1].setText(charge)
@@ -896,20 +971,30 @@ class Operator(QWidget):
             self.highlight_batch_serial_red()
 
             TextToast(
-                f"Duplicate detected : Batch {batch_code} / Serial {part_no}", self
+                f"Duplicate detected : Batch {batch_code} / Serial {part_no}",
+                self
             ).show_bottom()
 
             if self.socket_thread:
                 self.socket_thread.pause()
             return
 
+
+
         # ---------- NORMAL FLOW ----------
         self.duplicate_detected = False
         self.mark_all_green()
 
+
+
+
     def bind_enter_keys(self):
         for _, le, _ in self.inputs.values():
-            le.returnPressed.connect(self.on_enter_key, Qt.UniqueConnection)
+            le.returnPressed.connect(
+                self.on_enter_key,
+                Qt.UniqueConnection
+            )
+
 
     def clear_and_resume(self):
         for _, le, _ in self.inputs.values():
@@ -924,11 +1009,15 @@ class Operator(QWidget):
         if self.socket_thread:
             self.socket_thread.resume()
 
+
+
     def reset_input_colors(self):
         for _, le, _ in self.inputs.values():
             le.setStyleSheet(
                 "background:transparent;color:white;border:1px solid #555;"
             )
+
+
 
     # ---------- FLOW ----------
     def emp_done(self):
@@ -940,7 +1029,11 @@ class Operator(QWidget):
     def on_invalid_gear(self):
         # Show only after work order entered
         if self.wo.isHidden():
-            TextToast("Gear not detected or number not in position", self).show_bottom()
+            TextToast(
+                "Gear not detected or number not in position",
+                self
+            ).show_bottom()
+
 
     def on_enter(self):
         print("Operator screen entered")
@@ -948,11 +1041,14 @@ class Operator(QWidget):
         if self.socket_thread is None:
             self.socket_thread = FHVSocketThread()
             self.socket_thread.data_received.connect(self.on_socket_data)
-            self.socket_thread.invalid_detected.connect(self.on_invalid_gear)
+            self.socket_thread.invalid_detected.connect(
+            self.on_invalid_gear
+            )
 
             self.socket_thread.start()
         else:
             self.socket_thread.resume()
+
 
     def wo_done(self):
 
@@ -968,6 +1064,11 @@ class Operator(QWidget):
         # focus batch field
         self.inputs["unique"][1].setFocus()
 
+
+
+
+
+
     def validate_field(self, key):
         _, le, ln = self.inputs[key]
 
@@ -979,7 +1080,9 @@ class Operator(QWidget):
 
         # length check
         if len(le.text()) != ln:
-            le.setStyleSheet("background:#7f0000;color:white;border:1px solid #e74c3c;")
+            le.setStyleSheet(
+                "background:#7f0000;color:white;border:1px solid #e74c3c;"
+            )
             return
 
         #  UNIQUE (BATCH) DUPLICATE CHECK
@@ -992,15 +1095,21 @@ class Operator(QWidget):
                 self.highlight_batch_serial_red()
 
                 TextToast(
-                    f"Duplicate Batch {batch} + Serial {serial}", self
+                    f"Duplicate Batch {batch} + Serial {serial}",
+                    self
                 ).show_bottom()
                 return
             else:
                 self.duplicate_detected = False
 
+
+
         #  VALID FIELD
 
-        le.setStyleSheet("background:#1b5e20;color:black;border:1px solid #2ecc71;")
+        le.setStyleSheet(
+            "background:#1b5e20;color:black;border:1px solid #2ecc71;"
+            )
+
 
     # ---------- CAMERA ----------
     def start_camera(self):
@@ -1013,6 +1122,7 @@ class Operator(QWidget):
                 return
         self.timer.start(20)
 
+
     def stop_camera(self):
         self.timer.stop()
         if self.cap:
@@ -1022,7 +1132,7 @@ class Operator(QWidget):
 
     def update_frame(self):
         if not self.cap or self.camera_paused:
-            return  #  camera frozen
+            return   #  camera frozen
 
         ret, frame = self.cap.read()
         if not ret:
@@ -1034,6 +1144,7 @@ class Operator(QWidget):
         self.preview.setPixmap(
             QPixmap.fromImage(QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888))
         )
+
 
     # ---------- RESET ----------
     def reset_all(self):
@@ -1063,6 +1174,8 @@ class Operator(QWidget):
             if len(le.text()) != ln:
                 return False
         return True
+
+
 
     def on_leave(self):
         print("Leaving Operator screen")
@@ -1219,21 +1332,17 @@ class Report(QWidget):
 
             # ---- DATE & TIME ----
             if r[10]:
-                self.table.setItem(
-                    row, 10, QTableWidgetItem(r[10].strftime("%Y-%m-%d"))
-                )
-                self.table.setItem(
-                    row, 11, QTableWidgetItem(r[10].strftime("%H:%M:%S"))
-                )
+                self.table.setItem(row, 10, QTableWidgetItem(r[10].strftime("%Y-%m-%d")))
+                self.table.setItem(row, 11, QTableWidgetItem(r[10].strftime("%H:%M:%S")))
 
             # ---- IMAGES ----
-            self._set_image(row, 6, r[6])  # main image
-            self._set_image(row, 7, r[7])  # front image
-            self._set_image(row, 8, r[8])  # back image
+            self._set_image(row, 6, r[6])   # main image
+            self._set_image(row, 7, r[7])   # front image
+            self._set_image(row, 8, r[8])   # back image
 
-            total_pages = max(
-                1, (self.total_rows + self.page_size - 1) // self.page_size
-            )
+
+
+            total_pages = max(1, (self.total_rows + self.page_size - 1) // self.page_size)
             self.page_lbl.setText(f"Page {self.current_page} / {total_pages}")
 
             self.btn_prev.setEnabled(self.current_page > 1)
@@ -1251,7 +1360,6 @@ class Report(QWidget):
         if self.current_page > 1:
             self.current_page -= 1
             self.load()
-
     def show_image_dialog_pixmap(self, pix):
         dlg = QDialog(self)
         dlg.setWindowTitle("Image View")
@@ -1263,6 +1371,7 @@ class Report(QWidget):
         lay = QVBoxLayout(dlg)
         lay.addWidget(lbl)
         dlg.exec()
+
 
     def _set_image(self, row, col, img):
         if not img:
@@ -1279,6 +1388,9 @@ class Report(QWidget):
         lbl.mousePressEvent = lambda e, b=img: self.show_image_dialog(b)
 
         self.table.setCellWidget(row, col, lbl)
+
+
+
 
     def export_excel(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -1306,7 +1418,7 @@ class Report(QWidget):
             "Time",
             "ColorImage",
             "Front_MpiImage",
-            "Back_MpiImage",
+            "Back_MpiImage"
         ]
         ws.append(headers)
 
@@ -1323,21 +1435,22 @@ class Report(QWidget):
 
         for r in rows:
             ws.append(
-                [
-                    r[0],  # employee_id
-                    r[1],  # work_order
-                    r[2],  # charge_no
-                    r[3],  # serial_no
-                    r[4],  # vendor_code
-                    r[5],  # batch
-                    r[9],  # status
-                    r[10].strftime("%Y-%m-%d"),
-                    r[10].strftime("%H:%M:%S"),
-                    "",  # Image
-                    "",  # Front Image
-                    "",  # Back Image
-                ]
-            )
+                            [
+                                r[0],   # employee_id
+                                r[1],   # work_order
+                                r[2],   # charge_no
+                                r[3],   # serial_no
+                                r[4],   # vendor_code
+                                r[5],   # batch
+                                r[9],   # status
+                                r[10].strftime("%Y-%m-%d"),
+                                r[10].strftime("%H:%M:%S"),
+                                "",     # Image
+                                "",     # Front Image
+                                "",     # Back Image
+                            ]
+                                )
+
 
             # Status color
             ws[f"G{row_no}"].fill = green if r[7] == "OK" else red
@@ -1367,6 +1480,7 @@ class Report(QWidget):
 
         TextToast("Excel exported with images", self).show_bottom()
 
+
     def show_image_dialog(self, img_bytes):
         dlg = QDialog(self)
         dlg.setWindowTitle("Image View")
@@ -1382,6 +1496,8 @@ class Report(QWidget):
         lay.addWidget(lbl)
 
         dlg.exec()
+
+
 
 
 # ================= MAIN =================
@@ -1429,6 +1545,10 @@ class Main(QWidget):
 
         # ---- Default page ----
         self.stack.setCurrentWidget(self.home)
+
+
+
+
 
     def go_home(self):
         self.operator.on_leave()
